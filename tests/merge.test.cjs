@@ -40,8 +40,8 @@ test("la remise à zéro efface aussi les anciennes données de l'autre appareil
   assert.ok(!m.items.q); assert.ok(m.items.r); assert.ok(!m.review.q); assert.strictEqual(m.phrases[0], "keep");
 });
 test("l'ancien format sans heures reste lisible", () => {
-  const m = mergeStates({items: {q: {ok: 1, ko: 0}}, review: {q: {sid: "x"}}}, null);
-  assert.ok(m.items.q && m.review.q);
+  const m = mergeStates({items: {q: {ok: 1, ko: 0}}, review: {q: {sid: "x"}}, current: {pp: {idx: 3, first: {}}}}, {items: {r: {ok: 1, ko: 0, t: 5}}});
+  assert.ok(m.items.q && m.review.q && m.current.pp);
 });
 test("fusionner deux fois donne le même résultat", () => {
   const a = {items: {q: {ok: 1, ko: 1, t: 5}}, review: {q: {t: 5}}, current: {pp: {t: 7}}, updatedAt: 7};

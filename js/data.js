@@ -47,7 +47,7 @@ function mergeStates(a, b){
   for (const k of new Set([...Object.keys(a.doneAt), ...Object.keys(b.doneAt)])) m.doneAt[k] = Math.max(a.doneAt[k] || 0, b.doneAt[k] || 0);
   for (const k of new Set([...Object.keys(a.current), ...Object.keys(b.current)])) {
     const v = pick(a.current[k], b.current[k]);
-    if (T(v) > (m.doneAt[k] || 0) && alive(v)) m.current[k] = v;
+    if ((!m.doneAt[k] || T(v) > m.doneAt[k]) && alive(v)) m.current[k] = v;
   }
   const pa = (a.phrasesAt || 0) >= (b.phrasesAt || 0);
   m.phrases = Object.assign({}, pa ? a.phrases : b.phrases); m.phrasesAt = Math.max(a.phrasesAt || 0, b.phrasesAt || 0);
