@@ -1,0 +1,16 @@
+rules_version = '2';
+
+// Règles de sécurité de la base Firestore d'English, lah! (projet english-lah-app).
+// Chaque compte ne peut lire et modifier que ses propres documents :
+//   users/{uid}                  progression (stations, erreurs, phrases)
+//   users/{uid}/answers/{item}   dernières réponses à chaque question, pour analyser les erreurs
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{userId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+      match /answers/{itemId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+    }
+  }
+}

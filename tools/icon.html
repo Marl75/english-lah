@@ -1,0 +1,19 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,700&display=swap">
+<style>html,body{margin:0;padding:0;background:#fff}svg{display:block}</style></head><body>
+<!-- Icône d'English, lah! : bulle terracotta « en » et pastille verte cochée, sur fond blanc.
+     Rendu en PNG par tools/make-icons.sh (Chrome sans interface). ?pad=1 pour la version « maskable ». -->
+<svg id="i" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 68 68" width="512" height="512">
+  <rect width="68" height="68" fill="#FFFFFF"/>
+  <g id="g">
+    <path d="M14 15h40a6 6 0 0 1 6 6v18a6 6 0 0 1-6 6H32l-11 9v-9h-7a6 6 0 0 1-6-6V21a6 6 0 0 1 6-6z" fill="#C8553D"/>
+    <text x="31" y="38" text-anchor="middle" font-family="Fraunces, Georgia, serif" font-weight="700" font-size="19" fill="#fff">en</text>
+    <circle cx="51" cy="18" r="8" fill="#3E7C59" stroke="#fff" stroke-width="2"/>
+    <path d="M47.4 18.2l2.5 2.5 4.6-4.9" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>
+<script>
+const p = new URLSearchParams(location.search), s = +(p.get("s") || 512);
+const svg = document.getElementById("i"); svg.setAttribute("width", s); svg.setAttribute("height", s);
+if (p.has("pad")) document.getElementById("g").setAttribute("transform", "translate(6.8 6.8) scale(.8)");
+</script></body></html>
