@@ -20,13 +20,50 @@ if (!DEMO && window.firebase) {
   db.enablePersistence({synchronizeTabs: true}).catch(() => {});
 }
 
-const EMPTY_STATE = () => ({items:{}, review:{}, current:{}, phrases:{}, sessions:0, ruleSeen:{}, updatedAt:0});
+const EMPTY_STATE = () => ({items:{}, review:{}, current:{}, doneAt:{}, phrases:{}, phrasesAt:0, sessions:0, ruleSeen:{}, resetAt:0, updatedAt:0});
+
+/* Fusion de deux progressions (cet appareil et le serveur, ou deux appareils).
+   Chaque élément porte l'heure de sa dernière modification (t) : on garde le plus récent,
+   au lieu de remplacer tout l'état, pour qu'un appareil ne puisse plus effacer ce que l'autre a fait.
+   items[id] = {ok, ko, t, rt}  (rt = heure où l'erreur a été corrigée)
+   review[id] = {sid, t}        current[station] = {..., t}        doneAt[station] = fin de la station */
+function mergeStates(a, b){
+  if (!b) return Object.assign(EMPTY_STATE(), a);
+  if (!a) return Object.assign(EMPTY_STATE(), b);
+  a = Object.assign(EMPTY_STATE(), a); b = Object.assign(EMPTY_STATE(), b);
+  const m = EMPTY_STATE(), T = x => (x && x.t) || 0;
+  const pick = (x, y) => !x ? y : !y ? x : T(y) > T(x) ? y : T(x) > T(y) ? x : ((y.ok || 0) + (y.ko || 0) > (x.ok || 0) + (x.ko || 0) ? y : x);
+  m.resetAt = Math.max(a.resetAt || 0, b.resetAt || 0);
+  const alive = x => !m.resetAt || T(x) >= m.resetAt;
+  for (const id of new Set([...Object.keys(a.items), ...Object.keys(b.items)])) {
+    const x = a.items[id], y = b.items[id], v = Object.assign({}, pick(x, y));
+    v.rt = Math.max((x && x.rt) || 0, (y && y.rt) || 0);
+    if (alive(v)) m.items[id] = v;
+  }
+  for (const id of new Set([...Object.keys(a.review), ...Object.keys(b.review)])) {
+    const v = pick(a.review[id], b.review[id]), it = m.items[id];
+    if (it && T(v) >= (it.rt || 0) && alive(v)) m.review[id] = v;
+  }
+  for (const k of new Set([...Object.keys(a.doneAt), ...Object.keys(b.doneAt)])) m.doneAt[k] = Math.max(a.doneAt[k] || 0, b.doneAt[k] || 0);
+  for (const k of new Set([...Object.keys(a.current), ...Object.keys(b.current)])) {
+    const v = pick(a.current[k], b.current[k]);
+    if (T(v) > (m.doneAt[k] || 0) && alive(v)) m.current[k] = v;
+  }
+  const pa = (a.phrasesAt || 0) >= (b.phrasesAt || 0);
+  m.phrases = Object.assign({}, pa ? a.phrases : b.phrases); m.phrasesAt = Math.max(a.phrasesAt || 0, b.phrasesAt || 0);
+  m.ruleSeen = Object.assign({}, a.ruleSeen, b.ruleSeen);
+  m.sessions = Math.max(a.sessions || 0, b.sessions || 0);
+  m.updatedAt = Math.max(a.updatedAt || 0, b.updatedAt || 0);
+  return m;
+}
+const sameState = (x, y) => JSON.stringify(x) === JSON.stringify(y);
 
 const Store = {
   uid: null,
   email: "",
   syncState: "local",          // local | syncing | synced | offline | error
   listeners: [],
+  getState: null, onChange: null, unsub: null,
   onSync(fn){ this.listeners.push(fn); },
   setSync(s){ this.syncState = s; this.listeners.forEach(fn => { try { fn(s); } catch(e) {} }); },
   key(){ return "lah-state-" + (this.uid || "demo"); },
@@ -35,20 +72,26 @@ const Store = {
     return EMPTY_STATE();
   },
   saveLocal(state){ try { localStorage.setItem(this.key(), JSON.stringify(state)); } catch(e) {} },
-  async pull(local){
-    if (!db || !this.uid) return local;
+  ref(){ return db.collection("users").doc(this.uid); },
+  /* Démarre la synchro : écoute le serveur en direct et fusionne ce qui arrive des autres appareils. */
+  start(getState, onChange){
+    this.getState = getState; this.onChange = onChange;
+    if (!db || !this.uid) return;
+    if (this.unsub) this.unsub();
     this.setSync("syncing");
-    try {
-      const snap = await db.collection("users").doc(this.uid).get();
+    this.unsub = this.ref().onSnapshot(snap => {
+      if (snap.metadata.hasPendingWrites) return;
       const remote = snap.exists ? snap.data().state : null;
-      this.setSync(navigator.onLine === false ? "offline" : "synced");
-      if (remote && (remote.updatedAt || 0) > (local.updatedAt || 0)) return Object.assign(EMPTY_STATE(), remote);
-      if (!remote || (local.updatedAt || 0) > (remote.updatedAt || 0)) this.push(local, true);
-      return local;
-    } catch(e) {
-      this.setSync(navigator.onLine === false ? "offline" : "error");
-      return local;
-    }
+      this.accept(remote);
+      if (!remote || !sameState(mergeStates(this.getState(), remote), remote)) this.push(this.getState(), true);
+      else this.setSync(snap.metadata.fromCache ? "offline" : "synced");
+    }, () => this.setSync(navigator.onLine === false ? "offline" : "error"));
+    window.addEventListener("online", () => this.push(this.getState(), true));
+  },
+  accept(remote){
+    if (!remote || !this.getState) return;
+    const cur = this.getState(), merged = mergeStates(cur, remote);
+    if (!sameState(merged, cur)) { this.saveLocal(merged); this.onChange && this.onChange(merged); }
   },
   timer: null,
   push(state, now){
@@ -57,8 +100,13 @@ const Store = {
     clearTimeout(this.timer);
     const send = () => {
       this.setSync("syncing");
-      db.collection("users").doc(this.uid).set({state, updatedAt: state.updatedAt, email: this.email}, {merge: false})
-        .then(() => this.setSync("synced"))
+      const ref = this.ref();
+      db.runTransaction(async tx => {
+        const snap = await tx.get(ref);
+        const merged = mergeStates(this.getState ? this.getState() : state, snap.exists ? snap.data().state : null);
+        tx.set(ref, {state: merged, updatedAt: merged.updatedAt, email: this.email});
+        return merged;
+      }).then(merged => { this.accept(merged); this.setSync("synced"); })
         .catch(() => this.setSync(navigator.onLine === false ? "offline" : "error"));
     };
     if (now) send(); else this.timer = setTimeout(send, 1200);

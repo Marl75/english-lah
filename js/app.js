@@ -205,7 +205,7 @@ function meView(){
     <p class="sec">Efface ta progression (stations, erreurs). Tes phrases sont gardées.</p>
     <div class="row"><button class="btn danger sm" id="reset">Tout remettre à zéro</button></div>
   </section>`;
-  $app().querySelectorAll("textarea[data-i]").forEach(t => t.addEventListener("input", () => { S.phrases[t.dataset.i] = t.value; save(); }));
+  $app().querySelectorAll("textarea[data-i]").forEach(t => t.addEventListener("input", () => { S.phrases[t.dataset.i] = t.value; S.phrasesAt = Date.now(); save(); }));
   $("#copy-ph").onclick = () => {
     const filled = PHRASES.map((p, i) => [p[0], (S.phrases[i] || "").trim()]).filter(x => x[1]);
     if (!filled.length) return toast("Écris au moins une phrase d'abord");
@@ -214,7 +214,7 @@ function meView(){
   const lo = $("#logout"); if (lo) lo.onclick = () => auth.signOut();
   const rs = $("#reset");
   rs.onclick = () => {
-    if (rs.dataset.armed) { const ph = S.phrases; S = EMPTY_STATE(); S.phrases = ph; save(); toast("Progression remise à zéro"); setTab("me"); }
+    if (rs.dataset.armed) { const ph = S.phrases, pa = S.phrasesAt; S = EMPTY_STATE(); S.phrases = ph; S.phrasesAt = pa; S.resetAt = Date.now(); save(); toast("Progression remise à zéro"); setTab("me"); }
     else { rs.dataset.armed = "1"; rs.textContent = "Touche encore pour tout effacer"; setTimeout(() => { if (rs.isConnected) { rs.dataset.armed = ""; rs.textContent = "Tout remettre à zéro"; } }, 4000); }
   };
 }
@@ -232,7 +232,7 @@ function begin(mode, title, queue, topicId, opts = {}){
 }
 function persist(){
   const s = session; if (!s || !s.persist) return;
-  S.current[s.topicId] = {queue: s.queue, idx: s.idx + (s.answered ? 1 : 0), first: s.first, again: [...s.again], sid: s.sid};
+  S.current[s.topicId] = {queue: s.queue, idx: s.idx + (s.answered ? 1 : 0), first: s.first, again: [...s.again], sid: s.sid, t: Date.now()};
   save();
 }
 function startTopic(id){ const t = topicById[id]; delete S.current[id]; openStation = id; begin("topic", t.title, shuffle(t.ids), id, {persist: true}); }
@@ -342,9 +342,10 @@ function render(){
 
 function record(id, ok){
   const st = S.items[id] || (S.items[id] = {ok: 0, ko: 0});
-  const sid = session ? session.sid : 0;
-  if (ok) { st.ok++; if (S.review[id] && S.review[id].sid !== sid) delete S.review[id]; }
-  else { st.ko++; S.review[id] = {sid}; }
+  const sid = session ? session.sid : 0, now = Date.now();
+  st.t = now;
+  if (ok) { st.ok++; if (S.review[id] && S.review[id].sid !== sid) { delete S.review[id]; st.rt = now; } }
+  else { st.ko++; S.review[id] = {sid, t: now}; }
   save();
 }
 function whyNotFor(item, given){
@@ -411,7 +412,7 @@ function answer(given, timedOut){
   const ov = $("#override");
   if (ov) ov.onclick = () => {
     s.first[id] = true;
-    const st = S.items[id]; st.ko = Math.max(0, st.ko - 1); st.ok++; delete S.review[id];
+    const st = S.items[id]; st.ko = Math.max(0, st.ko - 1); st.ok++; st.t = st.rt = Date.now(); delete S.review[id];
     const later = s.queue.lastIndexOf(id); if (later > s.idx) s.queue.splice(later, 1);
     Store.logAnswer({item: id, topic: item.topic, kind: item.k, prompt: item.q, given: givenText, result: "override", mode: s.mode});
     save(); toast("Noté : compté comme juste"); next();
@@ -430,7 +431,7 @@ function next(){
 /* ---------- Fin d'un passage ---------- */
 function end(){
   const s = session; clearInterval(timerId); s.ended = true;
-  if (s.persist) delete S.current[s.topicId];
+  if (s.persist) { delete S.current[s.topicId]; S.doneAt[s.topicId] = Date.now(); }
   S.sessions++; save();
   const ids = Object.keys(s.first), good = ids.filter(id => s.first[id]).length, total = ids.length || 1;
   const isTopic = s.mode === "topic";
@@ -522,13 +523,16 @@ Store.onSync(st => { const l = document.getElementById("sync-line"); if (l) l.te
 
 function startApp(){
   if (DEMO || !auth) { Store.uid = null; S = Store.loadLocal(); Store.setSync("local"); shellView(); return; }
-  auth.onAuthStateChanged(async user => {
-    if (!user) { Store.uid = null; S = EMPTY_STATE(); loginView(); return; }
+  auth.onAuthStateChanged(user => {
+    if (!user) { if (Store.unsub) { Store.unsub(); Store.unsub = null; } Store.uid = null; S = EMPTY_STATE(); loginView(); return; }
     Store.uid = user.uid; Store.email = user.email || "";
     S = Store.loadLocal();
     shellView();
-    const merged = await Store.pull(S);
-    if (merged !== S) { S = merged; Store.saveLocal(S); if (!session) setTab(tab); }
+    /* Ce qu'un autre appareil a fait arrive ici : on le fusionne, et on redessine si aucun exercice n'est en cours. */
+    Store.start(() => S, merged => {
+      S = merged;
+      if (!session && (tab === "stations" || tab === "errors")) setTab(tab);
+    });
   });
 }
 
