@@ -3,3 +3,6 @@ firebase-debug.log
 .firebase/
 .claude/
 node_modules/
+
+# Ancien cahier (artefact), gardé en local comme référence
+cahier-anglais.html
