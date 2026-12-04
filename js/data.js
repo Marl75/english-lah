@@ -86,7 +86,48 @@ const Store = {
       if (!remote || !sameState(mergeStates(this.getState(), remote), remote)) this.push(this.getState(), true);
       else this.setSync(snap.metadata.fromCache ? "offline" : "synced");
     }, () => this.setSync(navigator.onLine === false ? "offline" : "error"));
-    window.addEventListener("online", () => this.push(this.getState(), true));
+    // Un seul écouteur « retour du réseau », même après plusieurs connexions
+    if (this.onOnline) window.removeEventListener("online", this.onOnline);
+    this.onOnline = () => this.push(this.getState(), true);
+    window.addEventListener("online", this.onOnline);
+  },
+  onOnline: null,
+  /* Arrête la synchro (déconnexion, suppression du compte). */
+  stop(){
+    if (this.unsub) { this.unsub(); this.unsub = null; }
+    if (this.onOnline) { window.removeEventListener("online", this.onOnline); this.onOnline = null; }
+    clearTimeout(this.timer);
+  },
+  /* Appareil partagé : efface la progression gardée sur l'appareil et la copie Firestore hors connexion. */
+  // key est lue avant la déconnexion : ensuite Store.uid est déjà remis à null
+  async clearLocal(key){
+    try { localStorage.removeItem(key); } catch(e) {}
+    try { await db.terminate(); await db.clearPersistence(); } catch(e) { console.warn("Copie locale non effacée :", e); }
+  },
+  async signOut(){
+    const key = this.key();
+    this.stop();
+    await auth.signOut();
+    await this.clearLocal(key);
+    location.reload();
+  },
+  /* Supprime le journal des réponses, la progression et le compte. Firebase exige une connexion
+     récente : on redemande le mot de passe. Il faut être en ligne. */
+  async deleteAccount(password){
+    if (navigator.onLine === false) throw {code: "auth/network-request-failed"};
+    const user = auth.currentUser, key = this.key();
+    await user.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(user.email, password));
+    this.stop();
+    const answers = this.ref().collection("answers");
+    for (;;) {
+      const qs = await answers.limit(300).get({source: "server"});
+      if (qs.empty) break;
+      const batch = db.batch(); qs.docs.forEach(d => batch.delete(d.ref)); await batch.commit();
+    }
+    await this.ref().delete();
+    await user.delete();
+    await this.clearLocal(key);
+    location.reload();
   },
   accept(remote){
     if (!remote || !this.getState) return;
