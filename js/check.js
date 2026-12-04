@@ -21,7 +21,35 @@ function lev(a,b){
   for (let i=1;i<=m;i++){ const cur = [i]; for (let j=1;j<=n;j++) cur[j] = Math.min(prev[j]+1, cur[j-1]+1, prev[j-1] + (a[i-1]===b[j-1]?0:1)); prev = cur; }
   return prev[n];
 }
-/* Petite faute de frappe : un seul mot diffère d'une lettre, sur un mot long, et ce n'est pas une terminaison de grammaire (-s, -d). */
+/* Mots anglais connus. Si le mot tapé en est un, ce n'est pas une faute de frappe mais un autre mot,
+   souvent une autre forme de verbe (come/came, lives/lived, then/than) : la réponse est fausse.
+   Liste fixe (formes irrégulières, mots courants) + tous les mots anglais des exercices, bonnes et mauvaises réponses. */
+const COMMON_WORDS = ("be am is are was were been being have has had having do does did done doing go goes went gone going "
+  + "come comes came coming become became get got gotten give gave given take took taken make made see saw seen know knew known "
+  + "write wrote written drive drove driven ride rode ridden speak spoke spoken break broke broken choose chose chosen "
+  + "begin began begun drink drank drunk swim swam swum sing sang sung ring rang rung run ran eat ate eaten fall fell fallen "
+  + "forget forgot forgotten grow grew grown throw threw thrown fly flew flown draw drew drawn wear wore worn tear tore torn "
+  + "lose lost find found think thought bring brought buy bought catch caught teach taught feel felt keep kept leave left "
+  + "meet met send sent spend spent sleep slept tell told sell sold hold held stand stood understand understood win won "
+  + "live lives lived living work works worked like likes liked move moves moved stay stays stayed start started "
+  + "then than this thus these those there their they where were here hear wear near when what with will well "
+  + "from form some same came come time tome made make mine main once ones only into onto your yours more most must much "
+  + "doing going being seeing saying paying playing staying").split(" ");
+let knownWords = null;
+function isKnownWord(w){
+  if (!knownWords){
+    knownWords = new Set(COMMON_WORDS);
+    const add = s => norm(s).split(" ").forEach(x => { if (/^[a-z]+$/.test(x)) knownWords.add(x); });
+    if (typeof TOPICS !== "undefined") TOPICS.forEach(t => (t.items || []).forEach(it => {
+      if (it[0] !== "t") add(it[1]);            // les énoncés « t » sont en français
+      (it[2] || []).forEach(add);
+    }));
+    if (typeof EXTRA_ANSWERS !== "undefined") Object.values(EXTRA_ANSWERS).forEach(list => list.forEach(add));
+  }
+  return knownWords.has(w);
+}
+/* Petite faute de frappe : un seul mot diffère, sur un mot long, soit par deux lettres inversées,
+   soit d'une lettre en donnant un mot qui n'existe pas (pas une autre forme de grammaire). */
 function isTypo(gw, aw){
   if (gw.length !== aw.length) return false;
   const diff = gw.map((w,i) => [w, aw[i]]).filter(([x,y]) => x !== y);
@@ -32,7 +60,15 @@ function isTypo(gw, aw){
   if (Math.min(x.length, y.length) < 4 || lev(x,y) > 1) return false;
   const [s,l] = x.length < y.length ? [x,y] : [y,x];
   if (l.startsWith(s) && /^[sd]$/.test(l.slice(s.length))) return false;
+  if (isKnownWord(x)) return false;
   return true;
+}
+/* « It's been », « he's lived » = has ; « I'd finished » = had. norm() lit 's comme « is » et 'd comme « would » :
+   on essaie aussi la lecture has/had, retenue seulement si elle donne exactement une réponse attendue. */
+function hasHadVariant(s){
+  return (s || "").replace(/[’‘`´]/g, "'")
+    .replace(/\b(it|he|she|that|there|what|who)'s\b/gi, "$1 has")
+    .replace(/\b(i|you|he|she|it|we|they)'d\b/gi, "$1 had");
 }
 function wordDiff(a, b){
   const m = a.length, n = b.length, L = Array.from({length:m+1}, () => new Array(n+1).fill(0));
@@ -49,6 +85,8 @@ function check(item, given){
   if (!g) return {status:"ko", best:item.a[0]};
   if (item.k === "e" && g === norm(item.q)) return {status:"ko", best:item.a[0], unchanged:true};
   if (item.a.some(a => norm(a) === g)) return {status:"ok", best:item.a.find(a => norm(a) === g)};
+  const g2 = norm(hasHadVariant(given));
+  if (g2 !== g && item.k !== "c" && item.a.some(a => norm(a) === g2)) return {status:"ok", best:item.a.find(a => norm(a) === g2)};
   if (item.k === "f") return {status:"ko", best:item.a[0]};
   const gw = g.split(" ");
   let best = item.a[0], bestOps = null, bestCost = Infinity;
