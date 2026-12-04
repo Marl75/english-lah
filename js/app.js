@@ -204,14 +204,33 @@ function meView(){
     <h3>Remettre à zéro</h3>
     <p class="sec">Efface ta progression (stations, erreurs). Tes phrases sont gardées.</p>
     <div class="row"><button class="btn danger sm" id="reset">Tout remettre à zéro</button></div>
-  </section>`;
+  </section>
+  ${DEMO ? "" : `<section class="panel">
+    <h3>Supprimer mon compte</h3>
+    <p class="sec">Efface pour de bon ton compte, ta progression, tes phrases et l'historique de tes réponses. Pour confirmer, entre ton mot de passe.</p>
+    <form id="delete-form" class="login" novalidate>
+      <input id="delete-pw" type="password" autocomplete="current-password" required aria-label="Mot de passe" placeholder="Mot de passe">
+      <p class="form-error" id="delete-error" role="alert"></p>
+      <div class="row"><button class="btn danger sm" type="submit" id="delete-btn">Supprimer mon compte</button></div>
+    </form>
+  </section>`}
+  <p class="sec"><a class="link" href="privacy-policy.html">Confidentialité</a></p>`;
   $app().querySelectorAll("textarea[data-i]").forEach(t => t.addEventListener("input", () => { S.phrases[t.dataset.i] = t.value; S.phrasesAt = Date.now(); save(); }));
   $("#copy-ph").onclick = () => {
     const filled = PHRASES.map((p, i) => [p[0], (S.phrases[i] || "").trim()]).filter(x => x[1]);
     if (!filled.length) return toast("Écris au moins une phrase d'abord");
     copyText("Peux-tu corriger mes phrases en anglais (English, lah!) ?\n\n" + filled.map((x, i) => `${i + 1}. ${x[0]}\n${x[1]}`).join("\n\n"), $("#copyzone"));
   };
-  const lo = $("#logout"); if (lo) lo.onclick = () => auth.signOut();
+  const lo = $("#logout"); if (lo) lo.onclick = () => Store.signOut();
+  const df = $("#delete-form");
+  if (df) df.onsubmit = async e => {
+    e.preventDefault();
+    const btn = $("#delete-btn"), err = $("#delete-error");
+    if (!btn.dataset.armed) { btn.dataset.armed = "1"; btn.textContent = "Touche encore pour tout supprimer"; return; }
+    btn.disabled = true; err.textContent = "";
+    try { await Store.deleteAccount($("#delete-pw").value); }
+    catch(x) { err.textContent = authMessage(x); btn.disabled = false; }
+  };
   const rs = $("#reset");
   rs.onclick = () => {
     if (rs.dataset.armed) { const ph = S.phrases, pa = S.phrasesAt; S = EMPTY_STATE(); S.phrases = ph; S.phrasesAt = pa; S.resetAt = Date.now(); save(); toast("Progression remise à zéro"); setTab("me"); }
@@ -494,6 +513,7 @@ function loginView(){
       <button class="link" type="button" id="forgot">Mot de passe oublié</button>
     </form>
     <a class="link" href="?demo">Essayer sans compte</a>
+    <a class="link" href="privacy-policy.html">Confidentialité</a>
   </main>`;
   const f = $("#login-form"), err = $("#form-error");
   const vals = () => [$("#email").value.trim(), $("#password").value];
@@ -524,7 +544,7 @@ Store.onSync(st => { const l = document.getElementById("sync-line"); if (l) l.te
 function startApp(){
   if (DEMO || !auth) { Store.uid = null; S = Store.loadLocal(); Store.setSync("local"); shellView(); return; }
   auth.onAuthStateChanged(user => {
-    if (!user) { if (Store.unsub) { Store.unsub(); Store.unsub = null; } Store.uid = null; S = EMPTY_STATE(); loginView(); return; }
+    if (!user) { Store.stop(); Store.uid = null; S = EMPTY_STATE(); loginView(); return; }
     Store.uid = user.uid; Store.email = user.email || "";
     S = Store.loadLocal();
     shellView();
