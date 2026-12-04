@@ -70,10 +70,12 @@ function speak(text){ try { speechSynthesis.cancel(); const u = new SpeechSynthe
 
 /* ---------- Navigation ---------- */
 let session = null, timerId = null, tab = "stations", openStation = null;
+const WIDE = matchMedia("(min-width: 960px)");
 function setTab(name){
   tab = name; session = null; clearInterval(timerId);
   document.body.classList.remove("in-session");
   document.querySelectorAll(".tabbar button").forEach(b => b.setAttribute("aria-current", b.dataset.tab === name ? "page" : "false"));
+  $app().dataset.tab = name;
   ({stations: homeView, errors: errorsView, speed: speedView, me: meView})[name]();
   window.scrollTo(0, 0);
 }
@@ -142,14 +144,17 @@ function homeView(){
   if (openStation === null) { const run = ORDER.find(id => S.current[id]); openStation = run || (Object.keys(S.items).length ? null : "weak"); }
   $app().innerHTML = `
   <div class="brand"><img src="icon-32.png" alt="" width="20" height="20">English, lah!</div>
+  <div class="home-grid"><div class="home-main">
   <section class="overview">
     <h1>Ta progression</h1>
     <div class="figure"><b>${m}</b><span class="sec">sur ${all.length} questions acquises</span></div>
   </section>
   <div class="radar-wrap">${radarSVG()}<div class="legend"><span><i></i>Acquises</span><span><i class="dash"></i>Déjà vues</span></div></div>
   ${rv ? `<button class="errors-row" id="go-errors"><span>${plural(rv, "erreur", "erreurs")} à retravailler</span><span class="go">Retravailler</span></button>` : ""}
+  </div><div class="home-side">
   <div class="list-head"><h2>Stations</h2><span class="label">${ORDER.length} stations</span></div>
-  <ul class="stations">${ORDER.map(id => stationRow(topicById[id])).join("")}</ul>`;
+  <ul class="stations">${ORDER.map(id => stationRow(topicById[id])).join("")}</ul>
+  </div></div>`;
   wireStationButtons($app());
   const ge = $("#go-errors"); if (ge) ge.onclick = () => setTab("errors");
 }
@@ -183,18 +188,12 @@ const SYNC_TEXT = {local:"Progression enregistrée sur cet appareil (mode démo)
 function meView(){
   $app().innerHTML = `
   <header class="page-head"><h1>Moi</h1></header>
-  <section class="panel">
+  <div class="me-grid"><div class="me-col">
+  <section class="panel me-account">
     <h3>Compte</h3>
     <p>${DEMO ? "Mode démo : aucun compte, rien n'est envoyé" : esc(Store.email)}</p>
     <p class="label" id="sync-line">${SYNC_TEXT[Store.syncState]}</p>
     <div class="row">${DEMO ? `<a class="btn primary sm" href="./">Me connecter</a>` : `<button class="btn secondary sm" id="logout">Me déconnecter</button>`}</div>
-  </section>
-  <section class="panel">
-    <h3>Mes phrases</h3>
-    <p class="sec">Écris des phrases vraies sur ta vie, puis copie-les pour les faire corriger par Claude</p>
-    <div class="phrases">${PHRASES.map((p, i) => `<label class="phrase"><b>${esc(p[0])}</b><span>${esc(p[1])}</span><textarea id="ph-${i}" data-i="${i}" rows="2">${esc(S.phrases[i] || "")}</textarea></label>`).join("")}</div>
-    <div class="row"><button class="btn primary sm" id="copy-ph">Copier pour Claude</button></div>
-    <div id="copyzone"></div>
   </section>
   <section class="panel">
     <h3>Installer sur ton téléphone</h3>
@@ -214,7 +213,16 @@ function meView(){
       <div class="row"><button class="btn danger sm" type="submit" id="delete-btn">Supprimer mon compte</button></div>
     </form>
   </section>`}
-  <p class="sec"><a class="link" href="privacy-policy.html">Confidentialité</a></p>`;
+  <p class="sec me-privacy"><a class="link" href="privacy-policy.html">Confidentialité</a></p>
+  </div><div class="me-col">
+  <section class="panel me-phrases">
+    <h3>Mes phrases</h3>
+    <p class="sec">Écris des phrases vraies sur ta vie, puis copie-les pour les faire corriger par Claude</p>
+    <div class="phrases">${PHRASES.map((p, i) => `<label class="phrase"><b>${esc(p[0])}</b><span>${esc(p[1])}</span><textarea id="ph-${i}" data-i="${i}" rows="2">${esc(S.phrases[i] || "")}</textarea></label>`).join("")}</div>
+    <div class="row"><button class="btn primary sm" id="copy-ph">Copier pour Claude</button></div>
+    <div id="copyzone"></div>
+  </section>
+  </div></div>`;
   $app().querySelectorAll("textarea[data-i]").forEach(t => t.addEventListener("input", () => { S.phrases[t.dataset.i] = t.value; S.phrasesAt = Date.now(); save(); }));
   $("#copy-ph").onclick = () => {
     const filled = PHRASES.map((p, i) => [p[0], (S.phrases[i] || "").trim()]).filter(x => x[1]);
@@ -326,14 +334,14 @@ function render(){
       <button class="btn primary block" id="check">Vérifier</button>`;
   }
   const where = s.mode === "speed" ? "Speed round" : s.mode === "review" ? "Erreurs" : s.errors ? "Mes erreurs" : FAMILIES[FAMILY_OF[s.topicId]].name;
+  $app().dataset.tab = "session";
   $app().innerHTML = `
+  <div class="session-grid"><div class="session-main">
   <div class="s-head">
     <button class="icon-btn" id="back" aria-label="Retour aux stations">${ICONS.back}</button>
     <div class="s-title"><span>${esc(where)}</span><h2>${esc(s.title)}</h2></div>
     <span class="s-count">${Math.min(done + 1, unique)}/${unique}</span>
   </div>
-  ${trailHTML(s)}
-  ${s.persist ? `<p class="hint">Tu peux quitter quand tu veux, la station reprendra ici</p>` : ""}
   ${s.mode === "speed" ? `<div class="timer"><i id="tbar"></i></div>` : ""}
   <section class="card">
     <span class="kind"><span class="dot" style="background:${F.c}"></span>${KIND_LABEL[item.k]}${isRetry ? " · deuxième chance" : ""}${s.mode !== "topic" ? " · " + esc(topic.title) : ""}</span>
@@ -341,8 +349,14 @@ function render(){
     ${body}
     <div id="fb"></div>
   </section>
+  <div class="next-bar" id="nextbar" hidden><button class="btn primary block" id="next">Question suivante</button><span class="kbd-hint"><kbd>Entrée</kbd> pour continuer</span></div>
+  </div><aside class="session-side">
+  <div class="side-progress"><span class="label">Ta progression dans ce passage</span>${trailHTML(s)}</div>
+  ${s.persist ? `<p class="hint">Tu peux quitter quand tu veux, la station reprendra ici</p>` : ""}
+  ${item.k === "c" ? `<p class="kbd-hint side">Réponds au clavier : <kbd>A</kbd> <kbd>B</kbd> <kbd>C</kbd> ou <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>, puis <kbd>Entrée</kbd></p>` : `<p class="kbd-hint side"><kbd>Entrée</kbd> pour vérifier, puis pour continuer</p>`}
   ${showRule ? `<details class="rule"><summary>La règle et les questions fréquentes</summary><div class="rule-body">${topic.rule}${(FAQ[topic.id] || []).length ? `<h4>Questions fréquentes</h4>${FAQ[topic.id].map(([q, a]) => `<details class="faq"><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join("")}` : ""}</div></details>` : ""}
-  <div class="next-bar" id="nextbar" hidden><button class="btn primary block" id="next">Question suivante</button></div>`;
+  </aside></div>`;
+  const rd = $app().querySelector("details.rule"); if (rd && WIDE.matches) rd.open = true;
   $("#back").onclick = () => setTab("stations");
   if (item.k === "c") $app().querySelectorAll(".tile").forEach(b => b.onclick = () => answer(b.dataset.opt));
   else {
@@ -462,8 +476,10 @@ function end(){
   if (s.errors) msg = left.length ? `${plural(total - left.length, "erreur corrigée", "erreurs corrigées")}, il en reste ${left.length}. Refais-les dans un moment : c'est la répétition espacée qui fixe la règle.` : "Toutes les erreurs de cette station sont corrigées.";
   else msg = (ratio === 1 ? "Sans faute du premier coup." : ratio >= .8 ? "Très beau passage." : ratio >= .5 ? "Ça progresse." : "Passage difficile : c'est normal sur un point qui résiste.") + (left.length ? ` Il te reste ${plural(left.length, "erreur", "erreurs")} à retravailler.` : "");
   const list = s.errors ? left : miss;
+  $app().dataset.tab = "end";
   $app().innerHTML = `
   <div class="s-head"><button class="icon-btn" id="back" aria-label="Retour aux stations">${ICONS.back}</button><div class="s-title"><span>${esc(title)}</span><h2>${esc(s.title)}</h2></div></div>
+  <div class="end-grid"><div class="end-main">
   <section class="result">
     <span class="score">${good}<small>/${ids.length}</small></span>
     <span class="label">justes du premier coup</span>
@@ -474,10 +490,12 @@ function end(){
       <button class="btn ${left.length ? "secondary" : "primary"} block" id="home">Retour aux stations</button>
     </div>
   </section>
+  </div><div class="end-side">
   ${list.length ? `<h2>${s.errors ? "Ce qui reste à retravailler" : "Tes corrections"}</h2><ul class="corrections">${list.map(id => { const it = ITEMS[id], g = s.given[id], wn = g ? whyNotFor(it, g) : ""; return `<li class="correction">
     <p class="q">${esc(it.q)}</p>${g ? `<p class="yours">Ta réponse : <s>${esc(g)}</s></p>` : ""}<p class="a">${esc(answerShown(it))}</p>
     ${wn ? `<p class="x"><b>Pourquoi pas « ${esc(g)} » ?</b> ${esc(wn)}</p>` : ""}<p class="x">${esc(it.x)}</p>${it.tip ? `<p class="x tipline"><b>Astuce</b> ${esc(it.tip)}</p>` : ""}
-  </li>`; }).join("")}</ul>` : ""}`;
+  </li>`; }).join("")}</ul>` : ""}
+  </div></div>`;
   $("#back").onclick = $("#home").onclick = () => setTab("stations");
   const r = $("#retry"); if (r) r.onclick = () => isTopic ? startErrors(s.topicId) : begin(s.mode, s.title, shuffle(left));
   window.scrollTo(0, 0);
@@ -497,6 +515,7 @@ document.addEventListener("keydown", e => {
 
 /* ---------- Connexion ---------- */
 function loginView(){
+  document.body.classList.remove("has-nav", "in-session");
   document.getElementById("app").innerHTML = `
   <main class="login">
     <img src="icon-512.png" alt="" class="login-logo" width="88" height="88">
@@ -528,18 +547,21 @@ function shellView(){
   ${DEMO ? `<div class="demo-bar">Mode démo, rien n'est enregistré sur un compte · <a href="./">Me connecter</a></div>` : ""}
   <main id="view" class="view"></main>
   <nav class="tabbar" aria-label="Navigation principale">
+    <div class="nav-brand"><img src="icon-32.png" alt="" width="24" height="24">English, lah!</div>
     <button data-tab="stations">${ICONS.stations}<span>Stations</span></button>
     <button data-tab="errors">${ICONS.errors}<span>Erreurs</span></button>
     <button data-tab="speed">${ICONS.speed}<span>Speed</span></button>
     <button data-tab="me">${ICONS.me}<span>Moi</span></button>
+    <p class="nav-foot" id="nav-sync">${SYNC_TEXT[Store.syncState]}</p>
   </nav>`;
+  document.body.classList.add("has-nav");
   document.querySelectorAll(".tabbar button").forEach(b => b.onclick = () => setTab(b.dataset.tab));
   document.body.classList.add("boot");
   setTimeout(() => document.body.classList.remove("boot"), 700);
   setTab("stations");
 }
 
-Store.onSync(st => { const l = document.getElementById("sync-line"); if (l) l.textContent = SYNC_TEXT[st]; });
+Store.onSync(st => { ["sync-line", "nav-sync"].forEach(id => { const l = document.getElementById(id); if (l) l.textContent = SYNC_TEXT[st]; }); });
 
 function startApp(){
   if (DEMO || !auth) { Store.uid = null; S = Store.loadLocal(); Store.setSync("local"); shellView(); return; }
